@@ -21,6 +21,8 @@ const contactCtrl = require("../controllers/contact.controller");
 const donationsCtrl = require("../controllers/donations.controller"); // ← nouveau
 const backgroundsCtrl = require("../controllers/backgrounds.controller"); // ← nouveau
 const chatbotCtrl = require("../controllers/chatbotController"); // ← CHATBOT
+const opportunitiesCtrl = require("../controllers/opportunities.controller"); // ← VEILLE APPELS À PROJETS
+const sourcesCtrl = require("../controllers/sources.controller"); // ← VEILLE APPELS À PROJETS
 
 // ─── AUTH ────────────────────────────────────────────────────────────────────
 router.post(
@@ -214,5 +216,35 @@ router.post(
   validate,
   chatbotCtrl.handleChatbotMessage,
 );
+
+// ─── VEILLE APPELS À PROJETS (opportunités) ───────────────────────────────────
+// Entièrement admin-only : aucune vue publique n'est prévue pour ce module.
+router.get(
+  "/opportunities/dashboard/summary",
+  requireAuth,
+  opportunitiesCtrl.getDashboardSummary,
+);
+router.post(
+  "/opportunities/run-now",
+  requireAuth,
+  opportunitiesCtrl.runPipelineManually,
+);
+router.get("/opportunities", requireAuth, opportunitiesCtrl.listOpportunities);
+router.get("/opportunities/:id", requireAuth, opportunitiesCtrl.getOpportunity);
+router.patch(
+  "/opportunities/:id/status",
+  requireAuth,
+  opportunitiesCtrl.updateStatus,
+);
+
+// ─── VEILLE APPELS À PROJETS (profil ONG) ─────────────────────────────────────
+router.get("/ngo-profile", requireAuth, opportunitiesCtrl.getNgoProfile);
+router.put("/ngo-profile", requireAuth, opportunitiesCtrl.updateNgoProfile);
+
+// ─── VEILLE APPELS À PROJETS (sources) ────────────────────────────────────────
+router.get("/sources", requireAuth, sourcesCtrl.listSources);
+router.post("/sources", requireAuth, sourcesCtrl.createSource);
+router.patch("/sources/:id", requireAuth, sourcesCtrl.updateSource);
+router.delete("/sources/:id", requireAuth, sourcesCtrl.deleteSource);
 
 module.exports = router;
