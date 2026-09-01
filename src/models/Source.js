@@ -1,25 +1,54 @@
-const mongoose = require('mongoose');
+const mongoose = require("mongoose");
 
-/**
- * Représente une source de veille (site, flux RSS, API de bailleur).
- * L'admin peut activer/désactiver, ajuster la fréquence, etc.
- */
-const SourceSchema = new mongoose.Schema({
-  name: { type: String, required: true },          // ex: "Fonds ONU Jeunesse"
-  type: { type: String, enum: ['rss', 'api', 'html'], required: true },
-  url: { type: String, required: true },
-  // Pour type "html": sélecteurs CSS pour extraire titre/lien/date sur une page liste
-  selectors: {
-    itemSelector: String,
-    titleSelector: String,
-    linkSelector: String,
-    dateSelector: String,
+const sourceSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    url: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+    },
+    type: {
+      type: String,
+      enum: ["rss", "api", "html", "web"],
+      default: "rss",
+      required: true,
+    },
+    selectors: {
+      itemSelector: String,
+      titleSelector: String,
+      linkSelector: String,
+      dateSelector: String,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    lastStatus: {
+      type: String,
+      enum: ["idle", "ok", "error"],
+      default: "idle",
+    },
+    lastError: {
+      type: String,
+      default: null,
+    },
+    lastFetchedAt: {
+      type: Date,
+      default: null,
+    },
   },
-  isActive: { type: Boolean, default: true },
-  fetchIntervalMinutes: { type: Number, default: 1440 }, // 1x/jour par défaut
-  lastFetchedAt: { type: Date },
-  lastStatus: { type: String, enum: ['ok', 'error', 'never_run'], default: 'never_run' },
-  lastError: { type: String },
-}, { timestamps: true });
+  { timestamps: true },
+);
 
-module.exports = mongoose.model('Source', SourceSchema);
+module.exports = mongoose.model("Source", sourceSchema);

@@ -12,15 +12,24 @@ const connectDB = require("./config/db");
 const logger = require("./utils/logger");
 const routes = require("./routes/index");
 const { errorHandler, notFound } = require("./middleware/errorHandler");
+const { seedSources } = require("./scripts/seedSources");
 
 // Créer le dossier logs si absent
 const logsDir = path.join(__dirname, "../logs");
 if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
 
 const app = express();
+app.set('etag', false);
 
-// ─── Connexion base de données ────────────────────────────────────────────────
-connectDB();
+// ─── Initialisation base de données / seed ───────────────────────────────────
+(async () => {
+  try {
+    await connectDB();
+    await seedSources();
+  } catch (error) {
+    logger.error(`❌ Erreur d'initialisation : ${error.message}`);
+  }
+})();
 
 // ─── Middlewares globaux ──────────────────────────────────────────────────────
 // CORS — autoriser le frontend et le dashboard

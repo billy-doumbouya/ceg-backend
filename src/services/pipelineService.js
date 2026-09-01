@@ -1,32 +1,74 @@
-const Source = require('../models/Source');
-const NGOProfile = require('../models/NGOProfile');
-const FundingOpportunity = require('../models/FundingOpportunity');
+const Source = require("../models/Source");
+const NGOProfile = require("../models/NGOProfile");
+const FundingOpportunity = require("../models/FundingOpportunity");
 
-const { collectFromSource } = require('./collectorService');
-const { normalizeRawItem } = require('./normalizationService');
-const { findDuplicate } = require('./deduplicationService');
-const { analyzeOpportunity } = require('./aiService');
-const { computeRelevanceScore } = require('./scoringService');
+const { collectFromSource } = require("./collectorService");
+const { normalizeRawItem } = require("./normalizationService");
+const { findDuplicate } = require("./deduplicationService");
+const { analyzeOpportunity } = require("./aiService");
+const { computeRelevanceScore } = require("./scoringService");
+
+// Profil ONG par défaut basé sur les 4 domaines d'intervention réels de l'ONG
+const DEFAULT_NGO_PROFILE = {
+  interventionThemes: [
+    "Environnement et Développement Durable",
+    "Reboisement et restauration des forêts",
+    "Gestion durable des terres agricoles",
+    "Changements climatiques",
+    "Énergies renouvelables",
+    "Genre, Inclusion et Gouvernance Locale",
+    "Leadership féminin et participation des jeunes",
+    "Bonne gouvernance communautaire",
+    "Santé Communautaire Intégrée",
+    "Hygiène et assainissement",
+    "Eau potable et sécurité alimentaire",
+    "Recherche, Action et Formation",
+  ],
+  targetGroups: ["Femmes", "Jeunes", "Communautés locales", "Élus locaux"],
+  eligibleCountries: ["Guinée", "Afrique de l'Ouest"],
+  organizationType: "ONG locale",
+  typicalProjectBudget: { min: 10000, max: 150000, currency: "EUR" },
+  yearsOfExperience: 5,
+};
 
 /**
- * Exécute le pipeline complet pour UNE source :
- * collecte -> normalisation -> déduplication -> IA -> scoring -> persistance.
- * Retourne un résumé { created, updated, skipped, errors }.
+ * Valide et convertit la date issue de l'analyse IA.
+ */
+function parseSafeDate(dateString) {
+  if (!dateString) return null;
+  const parsedDate = new Date(dateString);
+  return isNaN(parsedDate.getTime()) ? null : parsedDate;
+}
+
+/**
+ * Exécute le pipeline complet pour UNE source unique.
  */
 async function runPipelineForSource(source) {
   const summary = { created: 0, updated: 0, skipped: 0, errors: [] };
-  const ngoProfile = await NGOProfile.findOne(); // profil unique (singleton logique)
 
+  // 1. Récupération du profil ONG avec secours
+  let ngoProfile = await NGOProfile.findOne();
   if (!ngoProfile) {
-    throw new Error('Aucun profil ONG configuré — impossible de scorer les opportunités.');
+    console.warn(
+      `[Pipeline] Aucun profil ONG en base. Utilisation du profil par défaut (ONG-CEG).`,
+    );
+    ngoProfile = DEFAULT_NGO_PROFILE;
   }
 
-  let rawItems;
+  // 2. Collecte des éléments bruts
+  let rawItems = [];
   try {
     rawItems = await collectFromSource(source);
+    console.log(
+      `[Pipeline] Source "${source.name}" : ${rawItems.length} élément(s) récupéré(s).`,
+    );
   } catch (err) {
+    console.error(
+      `[Pipeline Error] Échec de collecte pour ${source.name}:`,
+      err.message,
+    );
     await Source.findByIdAndUpdate(source._id, {
-      lastStatus: 'error',
+      lastStatus: "error",
       lastError: err.message,
       lastFetchedAt: new Date(),
     });
@@ -34,51 +76,81 @@ async function runPipelineForSource(source) {
     return summary;
   }
 
+  // 3. Traitement séquentiel de chaque opportunité
   for (const rawItem of rawItems) {
     try {
-      if (!rawItem.rawTitle || !rawItem.rawLink) {
+      // Tolérance multi-format sur le nommage des clés
+      const title = rawItem.rawTitle || rawItem.title;
+      const link = rawItem.rawLink || rawItem.link || rawItem.url;
+
+      if (!title || !link) {
         summary.skipped++;
         continue;
       }
 
-      const normalized = normalizeRawItem(rawItem, source);
+      const itemToNormalize = { ...rawItem, rawTitle: title, rawLink: link };
+      const normalized = normalizeRawItem(itemToNormalize, source);
 
+      // Déduplication (évite les ré-analyses IA coûteuses)
       const duplicate = await findDuplicate(normalized);
       if (duplicate) {
         summary.skipped++;
-        continue; // on ne ré-analyse pas ce qui existe déjà (maîtrise du coût IA)
+        continue;
       }
 
-      // Étape IA : résumé, extraction fine, analyse d'éligibilité
+      // Analyse IA avec Google AI Studio (Gemini)
       const aiResult = await analyzeOpportunity(normalized, ngoProfile);
 
+      // Structuration des données enrichies
       const enriched = {
         ...normalized,
-        deadline: aiResult.extracted?.deadline ? new Date(aiResult.extracted.deadline) : null,
+        deadline: parseSafeDate(aiResult.extracted?.deadline),
         budget: aiResult.extracted?.budget || {},
         countryEligibility: aiResult.extracted?.countryEligibility || [],
         themes: aiResult.extracted?.themes || [],
         organizationTypes: aiResult.extracted?.organizationTypes || [],
         requirements: aiResult.extracted?.requirements || [],
         documentsRequired: aiResult.extracted?.documentsRequired || [],
-        aiSummary: aiResult.summary,
-        aiEligibilityAnalysis: aiResult.eligibilityAnalysis,
+        aiSummary: aiResult.summary || null,
+        aiEligibilityAnalysis: aiResult.eligibilityAnalysis || {
+          verdict: "a_verifier",
+          points: ["Analyse IA non exploitable"],
+        },
       };
 
-      const { relevanceScore, relevanceBreakdown } = computeRelevanceScore(enriched, ngoProfile);
-      enriched.relevanceScore = relevanceScore;
-      enriched.relevanceBreakdown = relevanceBreakdown;
-      enriched.status = relevanceScore >= 60 ? 'a_examiner' : 'nouveau';
+      // Calcul du score de pertinence selon les données réelles
+      const { relevanceScore, relevanceBreakdown } = computeRelevanceScore(
+        enriched,
+        ngoProfile,
+      );
+      enriched.relevanceScore = relevanceScore || 0;
+      enriched.relevanceBreakdown = relevanceBreakdown || [];
 
+      // Affectation du statut automatique selon le score
+      enriched.status =
+        enriched.relevanceScore >= 60 ? "a_examiner" : "nouveau";
+
+      // Persistance en BDD
       await FundingOpportunity.create(enriched);
       summary.created++;
+      console.log(
+        `[Pipeline OK] Ajouté : "${normalized.title}" | Score: ${enriched.relevanceScore}`,
+      );
     } catch (itemErr) {
-      summary.errors.push({ item: rawItem.rawTitle, error: itemErr.message });
+      console.error(
+        `[Pipeline Item Error] "${rawItem.rawTitle || rawItem.title}":`,
+        itemErr.message,
+      );
+      summary.errors.push({
+        item: rawItem.rawTitle || rawItem.title || "Sans titre",
+        error: itemErr.message,
+      });
     }
   }
 
+  // Mise à jour du statut de la source
   await Source.findByIdAndUpdate(source._id, {
-    lastStatus: 'ok',
+    lastStatus: "ok",
     lastError: null,
     lastFetchedAt: new Date(),
   });
@@ -87,16 +159,20 @@ async function runPipelineForSource(source) {
 }
 
 /**
- * Exécute le pipeline pour toutes les sources actives.
- * À appeler depuis le scheduler ou un endpoint manuel "Lancer la veille maintenant".
+ * Exécute le pipeline complet pour l'ensemble des sources actives.
  */
 async function runPipelineForAllActiveSources() {
   const sources = await Source.find({ isActive: true });
+  console.log(
+    `[Pipeline] Exécution sur ${sources.length} source(s) active(s)...`,
+  );
+
   const results = [];
   for (const source of sources) {
     const summary = await runPipelineForSource(source);
     results.push({ source: source.name, ...summary });
   }
+
   return results;
 }
 

@@ -15,6 +15,7 @@ async function collectFromSource(source) {
     case 'api':
       return collectApi(source);
     case 'html':
+    case 'web':
       return collectHtml(source);
     default:
       throw new Error(`Type de source non supporté: ${source.type}`);
