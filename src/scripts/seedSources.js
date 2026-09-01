@@ -251,19 +251,7 @@ async function seedSources() {
   }
 }
 
-// 🟢 Si le script est exécuté directement via CLI (ex: node src/scripts/seedSources.js)
-if (require.main === module) {
-  const mongoose = require("mongoose");
-  const path = require("path");
-  require("dotenv").config({ path: path.join(__dirname, "../../.env") });
 
-  const mongoUri =
-    process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/ceg-db";
-  mongoose.connect(mongoUri).then(async () => {
-    await seedSources();
-    process.exit(0);
-  });
-}
 
-// 🟢 Export pour utilisation dans server.js
+// 🟢 Export pour utilisation dans app.js
 module.exports = { seedSources };

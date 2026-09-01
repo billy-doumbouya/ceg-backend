@@ -1,6 +1,6 @@
-const axios = require('axios');
-const Parser = require('rss-parser');
-const cheerio = require('cheerio');
+const axios = require("axios");
+const Parser = require("rss-parser");
+const cheerio = require("cheerio");
 
 const rssParser = new Parser();
 
@@ -10,12 +10,12 @@ const rssParser = new Parser();
  */
 async function collectFromSource(source) {
   switch (source.type) {
-    case 'rss':
+    case "rss":
       return collectRss(source);
-    case 'api':
+    case "api":
       return collectApi(source);
-    case 'html':
-    case 'web':
+    case "html":
+    case "web": // alias — même moteur de scraping que "html" (convention du schéma Source)
       return collectHtml(source);
     default:
       throw new Error(`Type de source non supporté: ${source.type}`);
@@ -24,11 +24,11 @@ async function collectFromSource(source) {
 
 async function collectRss(source) {
   const feed = await rssParser.parseURL(source.url);
-  return feed.items.map(item => ({
+  return feed.items.map((item) => ({
     rawTitle: item.title,
     rawLink: item.link,
     rawDate: item.isoDate || item.pubDate,
-    rawContent: item.contentSnippet || item.content || '',
+    rawContent: item.contentSnippet || item.content || "",
   }));
 }
 
@@ -36,8 +36,8 @@ async function collectApi(source) {
   // Hypothèse: l'API retourne du JSON avec une liste d'items.
   // À adapter par bailleur si le format diffère (ex: mapping spécifique par source.name).
   const { data } = await axios.get(source.url, { timeout: 15000 });
-  const items = Array.isArray(data) ? data : (data.items || data.results || []);
-  return items.map(item => ({
+  const items = Array.isArray(data) ? data : data.items || data.results || [];
+  return items.map((item) => ({
     rawTitle: item.title || item.name,
     rawLink: item.url || item.link,
     rawDate: item.date || item.published_at,
@@ -49,16 +49,24 @@ async function collectHtml(source) {
   // Scraping HTML — À N'UTILISER QUE si les CGU de la source l'autorisent.
   const { data: html } = await axios.get(source.url, { timeout: 15000 });
   const $ = cheerio.load(html);
-  const { itemSelector, titleSelector, linkSelector, dateSelector } = source.selectors || {};
+  const { itemSelector, titleSelector, linkSelector, dateSelector } =
+    source.selectors || {};
 
-  if (!itemSelector) throw new Error(`selectors.itemSelector manquant pour la source ${source.name}`);
+  if (!itemSelector)
+    throw new Error(
+      `selectors.itemSelector manquant pour la source ${source.name}`,
+    );
 
   const items = [];
   $(itemSelector).each((_, el) => {
     const $el = $(el);
-    const rawTitle = titleSelector ? $el.find(titleSelector).text().trim() : $el.text().trim();
-    let rawLink = linkSelector ? $el.find(linkSelector).attr('href') : $el.attr('href');
-    if (rawLink && !rawLink.startsWith('http')) {
+    const rawTitle = titleSelector
+      ? $el.find(titleSelector).text().trim()
+      : $el.text().trim();
+    let rawLink = linkSelector
+      ? $el.find(linkSelector).attr("href")
+      : $el.attr("href");
+    if (rawLink && !rawLink.startsWith("http")) {
       rawLink = new URL(rawLink, source.url).toString();
     }
     const rawDate = dateSelector ? $el.find(dateSelector).text().trim() : null;
