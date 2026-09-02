@@ -23,13 +23,33 @@ async function collectFromSource(source) {
 }
 
 async function collectRss(source) {
-  const feed = await rssParser.parseURL(source.url);
-  return feed.items.map((item) => ({
-    rawTitle: item.title,
-    rawLink: item.link,
-    rawDate: item.isoDate || item.pubDate,
-    rawContent: item.contentSnippet || item.content || "",
-  }));
+  try {
+    const feed = await rssParser.parseURL(source.url);
+    return feed.items.map((item) => ({
+      rawTitle: item.title,
+      rawLink: item.link,
+      rawDate: item.isoDate || item.pubDate,
+      rawContent: item.contentSnippet || item.content || "",
+    }));
+  } catch (err) {
+    // Certains flux mal formés (ex: "&" non échappé en XML) font planter le
+    // parseur. On retente en assainissant le XML brut avant de le reparser,
+    // plutôt que d'abandonner la source entière.
+    if (!/entity name|invalid character/i.test(err.message)) throw err;
+
+    const { data: rawXml } = await axios.get(source.url, { timeout: 15000 });
+    const sanitized = rawXml.replace(
+      /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g,
+      "&amp;",
+    );
+    const feed = await rssParser.parseString(sanitized);
+    return feed.items.map((item) => ({
+      rawTitle: item.title,
+      rawLink: item.link,
+      rawDate: item.isoDate || item.pubDate,
+      rawContent: item.contentSnippet || item.content || "",
+    }));
+  }
 }
 
 async function collectApi(source) {

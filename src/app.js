@@ -19,7 +19,7 @@ const logsDir = path.join(__dirname, "../logs");
 if (!fs.existsSync(logsDir)) fs.mkdirSync(logsDir, { recursive: true });
 
 const app = express();
-app.set('etag', false);
+// app.set('etag', false);
 
 // ─── Initialisation base de données / seed ───────────────────────────────────
 (async () => {

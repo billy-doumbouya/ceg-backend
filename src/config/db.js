@@ -8,7 +8,13 @@ dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
 const connectDB = async () => {
   try {
-    const conn = await mongoose.connect(process.env.MONGO_URI);
+    const conn = await mongoose.connect(process.env.MONGO_URI, {
+      serverSelectionTimeoutMS: 30000, // temps max pour trouver un serveur dispo (def: 30000, déjà proche de la limite atteinte)
+      socketTimeoutMS: 45000, // temps max d'inactivité sur un socket avant fermeture
+      connectTimeoutMS: 30000, // temps max pour établir la connexion initiale
+      heartbeatFrequencyMS: 10000,
+    });
+
     logger.info(
       `✅ MongoDB connecté : ${conn.connection.host} (base: ${conn.connection.name})`,
     );

@@ -1,10 +1,20 @@
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
+// gemini-2.5-flash-lite n'est plus accessible aux nouvelles clés API (message
+// d'erreur explicite de Google : utiliser gemini-3.5-flash-lite à la place).
+// gemini-2.5-flash time out régulièrement (probablement surchargé côté Google
+// ou plus lent que les modèles "lite") — on le passe en dernier recours et on
+// essaie d'abord les modèles lite, plus rapides et moins coûteux en tokens.
 const FREE_MODELS_POOL = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
   "gemini-2.5-flash",
-  "gemini-1.5-flash",
-  "gemini-1.5-flash-8b",
 ];
+
+// Réduit de 15s à 10s : avec 3 modèles en cascade, un item peut sinon bloquer
+// jusqu'à 45s avant de retomber sur le score neutre — c'est ce qui a fait
+// perdre la connexion MongoDB pendant le run (voir explication plus bas).
+const REQUEST_TIMEOUT_MS = 10000;
 
 const getApiUrl = (modelName) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${GEMINI_API_KEY}`;
@@ -38,11 +48,15 @@ async function analyzeOpportunity(opportunity, ngoProfile) {
   let lastError = null;
 
   for (const modelName of FREE_MODELS_POOL) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
     try {
       const response = await fetch(getApiUrl(modelName), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
 
       const data = await response.json();
@@ -59,11 +73,15 @@ async function analyzeOpportunity(opportunity, ngoProfile) {
       rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (rawText) break;
     } catch (err) {
-      console.warn(
-        `[Opportunity Analyzer] Erreur réseau sur ${modelName}:`,
-        err.message,
-      );
+      // err.cause expose souvent la vraie raison d'un "fetch failed" (DNS, TLS,
+      // connexion refusée, timeout) — utile pour diagnostiquer si ça persiste.
+      const detail = err.name === "AbortError"
+        ? `timeout après ${REQUEST_TIMEOUT_MS}ms`
+        : err.cause?.message || err.message;
+      console.warn(`[Opportunity Analyzer] Erreur réseau sur ${modelName}: ${detail}`);
       lastError = err;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
