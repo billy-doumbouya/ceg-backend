@@ -94,7 +94,10 @@ async function runPipelineForSource(source) {
       // Déduplication (évite les ré-analyses IA coûteuses)
       const duplicate = await findDuplicate(normalized);
       if (duplicate) {
-        summary.skipped++;
+        await FundingOpportunity.findByIdAndUpdate(duplicate._id, {
+          lastSeenAt: new Date(),
+        });
+        summary.updated++;
         continue;
       }
 
@@ -148,10 +151,27 @@ async function runPipelineForSource(source) {
     }
   }
 
-  // Mise à jour du statut de la source
+  // Mise à jour du statut de la source — reflète l'état réel du run,
+  // pas seulement "la collecte n'a pas throw".
+  const hasErrors = summary.errors.length > 0;
+  const hasSuccess = summary.created > 0 || summary.updated > 0;
+
+  let lastStatus = "ok";
+  let lastError = null;
+
+  if (hasErrors && !hasSuccess) {
+    // Tous les items ont échoué (souvent : IA down, format brut inattendu)
+    lastStatus = "error";
+    lastError = summary.errors[0]?.error || "Échec de traitement des items";
+  } else if (hasErrors && hasSuccess) {
+    // Certains items sont passés, d'autres non — utile à distinguer d'un "ok" propre
+    lastStatus = "partial";
+    lastError = `${summary.errors.length} item(s) en échec sur ${rawItems.length}`;
+  }
+
   await Source.findByIdAndUpdate(source._id, {
-    lastStatus: "ok",
-    lastError: null,
+    lastStatus,
+    lastError,
     lastFetchedAt: new Date(),
   });
 

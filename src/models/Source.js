@@ -36,7 +36,7 @@ const sourceSchema = new mongoose.Schema(
     },
     lastStatus: {
       type: String,
-      enum: ["idle", "ok", "error"],
+      enum: ["idle", "ok", "partial", "error"],
       default: "idle",
     },
     lastError: {

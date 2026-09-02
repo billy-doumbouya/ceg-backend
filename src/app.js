@@ -13,6 +13,7 @@ const logger = require("./utils/logger");
 const routes = require("./routes/index");
 const { errorHandler, notFound } = require("./middleware/errorHandler");
 const { seedSources } = require("./scripts/seedSources");
+const scheduler = require("./jobs/scheduler");
 
 // Créer le dossier logs si absent
 const logsDir = path.join(__dirname, "../logs");
@@ -112,6 +113,7 @@ app.listen(PORT, () => {
   logger.info(
     `🚀 Serveur ONG C.E.G démarré sur le port ${PORT} [${process.env.NODE_ENV}]`,
   );
+  scheduler.start();
 });
 
 module.exports = app;
