@@ -3,13 +3,14 @@ const asyncHandler = require("../middleware/asyncHandler");
 
 // POST /donations — public, appelé juste avant la redirection GeniusPay
 const create = asyncHandler(async (req, res) => {
-  const { donorName, donorEmail, phone, amount, transactionId } = req.body;
+  const { donorName, donorEmail, phone, amount, currency, transactionId } = req.body;
 
   const donation = await Donation.create({
     donorName,
     donorEmail,
     phone,
     amount,
+    currency,
     transactionId,
   });
 

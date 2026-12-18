@@ -19,6 +19,7 @@ const domainsCtrl = require("../controllers/domains.controller");
 const timelineCtrl = require("../controllers/timeline.controller");
 const contactCtrl = require("../controllers/contact.controller");
 const donationsCtrl = require("../controllers/donations.controller"); // ← nouveau
+const geniusPayWebhookCtrl = require("../controllers/geniuspayWebhook.controller");
 const backgroundsCtrl = require("../controllers/backgrounds.controller"); // ← nouveau
 const chatbotCtrl = require("../controllers/chatbotController"); // ← CHATBOT
 const opportunitiesCtrl = require("../controllers/opportunities.controller"); // ← VEILLE APPELS À PROJETS
@@ -188,12 +189,14 @@ router.post(
   [
     body("donorName").notEmpty().withMessage("Le nom est requis"),
     body("donorEmail").isEmail().withMessage("Email invalide"),
-    body("amount").isNumeric().withMessage("Montant invalide"),
+    body("amount").isInt({ min: 1 }).withMessage("Montant XOF invalide"),
+    body("currency").equals("XOF").withMessage("La devise doit être XOF"),
     body("transactionId").notEmpty().withMessage("ID de transaction requis"),
   ],
   validate,
   donationsCtrl.create,
 );
+router.post("/webhooks/geniuspay", geniusPayWebhookCtrl.handle);
 router.get("/donations/admin", requireAuth, donationsCtrl.getAllAdmin);
 router.patch("/donations/:id/read", requireAuth, donationsCtrl.markAsRead);
 router.delete("/donations/:id", requireAuth, donationsCtrl.remove);

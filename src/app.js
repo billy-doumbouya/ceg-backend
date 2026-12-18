@@ -54,7 +54,16 @@ app.use(
 );
 
 // Body parsers
-app.use(express.json({ limit: "10mb" }));
+app.use(
+  express.json({
+    limit: "10mb",
+    verify: (req, res, buffer) => {
+      if (req.originalUrl.startsWith("/api/webhooks/geniuspay")) {
+        req.rawBody = Buffer.from(buffer);
+      }
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
 // Après app.use(express.urlencoded...)
