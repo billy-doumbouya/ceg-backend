@@ -36,7 +36,10 @@ const app = express();
 // CORS — autoriser le frontend et le dashboard
 // ─── CORS origins ─────────────────────────────────────────────────────────────
 const allowedOrigins = process.env.CLIENT_URL
-  ? process.env.CLIENT_URL.split(",").map((u) => u.trim())
+  ? process.env.CLIENT_URL.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+      .map((origin) => new URL(origin).origin)
   : [];
 
 app.use(
