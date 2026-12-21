@@ -24,6 +24,7 @@ const backgroundsCtrl = require("../controllers/backgrounds.controller"); // ←
 const chatbotCtrl = require("../controllers/chatbotController"); // ← CHATBOT
 const opportunitiesCtrl = require("../controllers/opportunities.controller"); // ← VEILLE APPELS À PROJETS
 const sourcesCtrl = require("../controllers/sources.controller"); // ← VEILLE APPELS À PROJETS
+const googleAnalyticsCtrl = require("../controllers/googleAnalytics.controller");
 
 // ─── AUTH ────────────────────────────────────────────────────────────────────
 router.post(
@@ -152,6 +153,7 @@ router.get("/statistics/admin", requireAuth, statisticsCtrl.getAllAdmin);
 router.post("/statistics", requireAuth, statisticsCtrl.create);
 router.put("/statistics/:id", requireAuth, statisticsCtrl.update);
 router.delete("/statistics/:id", requireAuth, statisticsCtrl.remove);
+router.get("/analytics/dashboard", requireAuth, googleAnalyticsCtrl.getDashboard);
 
 // ─── DOMAINS ─────────────────────────────────────────────────────────────────
 router.get("/domains", domainsCtrl.getAll);

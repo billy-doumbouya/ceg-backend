@@ -11,9 +11,21 @@ npm install mongoose axios rss-parser cheerio string-similarity node-cron @anthr
 
 ## 2. Variables d'environnement
 
-```
+```text
 ANTHROPIC_API_KEY=sk-ant-...
+
+# Google Analytics Data API (OAuth)
+GA_PROPERTY_ID=571003085
+GA_OAUTH_CLIENT_ID=...apps.googleusercontent.com
+GA_OAUTH_CLIENT_SECRET=...
+GA_OAUTH_REFRESH_TOKEN=...
 ```
+
+Le compte Google ayant accordé OAuth doit avoir accès à la propriété GA4. Activez
+la Google Analytics Data API dans Google Cloud Console. Ne placez jamais ces
+identifiants dans le frontend ou dans un fichier versionné. Si l'écran de
+consentement OAuth reste en mode test, les jetons de renouvellement peuvent
+expirer après sept jours.
 
 ## 3. Intégration dans ton app existante
 
