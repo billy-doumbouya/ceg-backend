@@ -2,6 +2,7 @@ const NewsletterSubscriber = require("../models/NewsletterSubscriber");
 const asyncHandler = require("../middleware/asyncHandler");
 const nodemailer = require("nodemailer");
 const mongoose = require("mongoose");
+const path = require("path");
 
 const escapeHtml = (value) =>
   String(value)
@@ -112,22 +113,73 @@ const sendCampaign = asyncHandler(async (req, res) => {
   const transporter = createTransporter();
   const emails = subscribers.map((subscriber) => subscriber.email);
   const escapedMessage = escapeHtml(message).replace(/\r?\n/g, "<br>");
+  const logoPath = path.join(
+    __dirname,
+    "../assets/newsletter/ceg-logo.png",
+  );
+  const attachments = [
+    {
+      filename: "ceg-logo.png",
+      path: logoPath,
+      cid: "ceg-logo",
+    },
+  ];
   const html = `
-    <div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;color:#1f2937">
-      <div style="background:#15803D;padding:22px;text-align:center">
-        <h1 style="color:white;margin:0;font-size:22px">ONG C.E.G</h1>
-      </div>
-      <div style="padding:28px;background:#f9fafb">
-        ${escapedMessage}
-        <hr style="border:0;border-top:1px solid #d1d5db;margin:28px 0">
-        <p style="font-size:12px;color:#6b7280">
-          ONG C.E.G — Club Environnemental de Guinée<br>
-          Vous recevez ce message car vous êtes inscrit(e) à notre newsletter.
-          Pour vous désinscrire :
-          <a href="mailto:${process.env.MAIL_TO || process.env.MAIL_USER}?subject=Désinscription newsletter">nous contacter</a>.
-        </p>
-      </div>
-    </div>
+    <!doctype html>
+    <html lang="fr">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${escapeHtml(subject)}</title>
+        <style>
+          @media only screen and (max-width: 620px) {
+            .email-shell { width: 100% !important; }
+            .email-padding { padding: 24px 20px !important; }
+            .email-header { padding: 20px 16px !important; }
+            .email-logo { width: 88px !important; height: auto !important; }
+          }
+        </style>
+      </head>
+      <body style="margin:0;padding:0;background:#edf5f0;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#edf5f0;width:100%;">
+          <tr>
+            <td align="center" style="padding:24px 12px;">
+              <table role="presentation" class="email-shell" width="600" cellspacing="0" cellpadding="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dbe7df;">
+                <tr>
+                  <td class="email-header" align="center" style="background:#064e3b;padding:28px 24px;text-align:center;">
+                    <img class="email-logo" src="cid:ceg-logo" width="96" alt="ONG C.E.G" style="display:block;width:96px;height:auto;margin:0 auto 14px auto;">
+                    <div style="color:#ffffff;font-size:20px;font-weight:700;line-height:1.25;">ONG C.E.G</div>
+                    <div style="color:#a7f3d0;font-size:13px;line-height:1.4;margin-top:5px;">Club Environnemental de Guinée</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="height:5px;background:#16a34a;font-size:0;line-height:0;">&nbsp;</td>
+                </tr>
+                <tr>
+                  <td class="email-padding" style="padding:36px 42px 38px;">
+                    <h1 style="margin:0 0 22px 0;color:#064e3b;font-size:24px;line-height:1.25;">${escapeHtml(subject)}</h1>
+                    <div style="font-size:15px;line-height:1.75;color:#374151;">${escapedMessage}</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:20px 42px;background:#f8fafc;border-top:1px solid #e5e7eb;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td align="center" style="font-size:12px;line-height:1.6;color:#64748b;text-align:center;">
+                          ONG C.E.G — Club Environnemental de Guinée<br>
+                          Vous recevez ce message car vous êtes inscrit(e) à notre newsletter.<br>
+                          <a href="mailto:${process.env.MAIL_TO || process.env.MAIL_USER}?subject=Désinscription%20newsletter" style="color:#15803d;text-decoration:underline;">Se désinscrire</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </body>
+    </html>
   `;
 
   let sent = 0;
@@ -141,6 +193,7 @@ const sendCampaign = asyncHandler(async (req, res) => {
         subject,
         text: message,
         html,
+        attachments,
       });
       sent += batch.length;
     }
@@ -153,6 +206,7 @@ const sendCampaign = asyncHandler(async (req, res) => {
         subject,
         text: message,
         html,
+        attachments,
       });
       sent += 1;
     }

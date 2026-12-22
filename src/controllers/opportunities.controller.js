@@ -35,7 +35,7 @@ async function updateStatus(req, res) {
 
 // GET /api/opportunities/dashboard/summary
 async function getDashboardSummary(req, res) {
-  const [nouveaux, aExaminer, favoris, deadlinesProches] = await Promise.all([
+  const [nouveaux, aExaminer, favoris, deadlinesProches, pertinents] = await Promise.all([
     FundingOpportunity.countDocuments({ status: 'nouveau' }),
     FundingOpportunity.countDocuments({ status: 'a_examiner' }),
     FundingOpportunity.countDocuments({ status: 'favori' }),
@@ -43,8 +43,12 @@ async function getDashboardSummary(req, res) {
       deadline: { $gte: new Date(), $lte: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) },
       status: { $nin: ['masque', 'traite'] },
     }),
+    FundingOpportunity.countDocuments({
+      relevanceScore: { $gte: 60 },
+      status: { $nin: ['masque', 'traite'] },
+    }),
   ]);
-  res.json({ nouveaux, aExaminer, favoris, deadlinesProches });
+  res.json({ nouveaux, aExaminer, favoris, deadlinesProches, pertinents });
 }
 
 // POST /api/opportunities/run-now  (déclenchement manuel de la veille par l'admin)
