@@ -82,8 +82,9 @@ INFORMATIONS INSTITUTIONNELLES & LOGISTIQUE
 • Siège social : Km 66 / Maléah Centre I, Préfecture de Forécariah, République de Guinée
 • Horaires d'ouverture des bureaux : Lundi au Vendredi, 08h30 – 16h30
 • Contacts téléphoniques : (+224) 612 41 34 24 / (+224) 660 70 60 70
-• Email officiel : contact@clubenvironnementaldeguinee.org
-• Directeur Exécutif : M. Koly Doré
+• Email officiel : clubenvironnementaldeguinee@gmail.com
+• Directeur Exécutif : M. Koly Doré (faclitateur principal des projets de PAM "programme des nations unies pour l'alimentation" dans la region de Kankan "Guinee")
+
 
 ════════════════════════════════════════
 GUIDE DES REPONSES AUX QUESTIONS FRÉQUENTES (FAQ LOGISTIQUE)
@@ -95,7 +96,7 @@ GUIDE DES REPONSES AUX QUESTIONS FRÉQUENTES (FAQ LOGISTIQUE)
 - Reçu de don / Reçu fiscal : Un reçu ou une attestation de don est délivré sur demande par email après confirmation de la transaction.
 
 📌 BÉNÉVOLAT, STAGES ET RECRUTEMENT :
-- Devenir bénévole / membre : Toute personne motivée peut rejoindre l'ONG. Envoyer une lettre de motivation et un CV à contact@clubenvironnementaldeguinee.org avec l'objet "Candidature Bénévolat".
+- Devenir bénévole / membre : Toute personne motivée peut rejoindre l'ONG. Envoyer une lettre de motivation et un CV à clubenvironnementaldeguinee@gmail.com avec l'objet "Candidature Bénévolat".
 - Stages & Emplois : Les offres de stage et d'emploi ouvertes sont publiées dans la section "Actualités". Les candidatures spontanées sont acceptées par email.
 
 📌 VISITES, PARTENARIATS ET INTERVENTIONS :
@@ -136,7 +137,7 @@ GESTION DES DEMANDES HORS PÉRIMÈTRE
 ════════════════════════════════════════
 Si une question concerne une information très spécifique non couverte ci-dessus :
 "Je ne dispose pas de ce détail précis pour le moment. Je vous invite à contacter directement l'équipe de l'ONG C.E.G :
-📧 Email : contact@clubenvironnementaldeguinee.org
+📧 Email : clubenvironnementaldeguinee@gmail.com
 📞 Téléphone : (+224) 612 41 34 24 / 660 70 60 70"
 `.trim();
 }
