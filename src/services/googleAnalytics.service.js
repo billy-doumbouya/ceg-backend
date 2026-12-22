@@ -77,6 +77,22 @@ async function getDashboardData() {
     limit: 10,
   });
 
+  const countriesResponse = await runReport(client, propertyId, {
+    dateRanges: [{ startDate: "30daysAgo", endDate: "today" }],
+    dimensions: [{ name: "country" }],
+    metrics: [{ name: "sessions" }, { name: "activeUsers" }],
+    orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+    limit: 8,
+  });
+
+  const trafficSourcesResponse = await runReport(client, propertyId, {
+    dateRanges: [{ startDate: "30daysAgo", endDate: "today" }],
+    dimensions: [{ name: "sessionSourceMedium" }],
+    metrics: [{ name: "sessions" }, { name: "activeUsers" }],
+    orderBys: [{ metric: { metricName: "sessions" }, desc: true }],
+    limit: 8,
+  });
+
   const realtimeResponse = await runRealtimeReport(client, propertyId, {
     dimensions: [{ name: "unifiedScreenName" }],
     metrics: [{ name: "activeUsers" }],
@@ -105,6 +121,18 @@ async function getDashboardData() {
     users: Number(row.metricValues[1].value || 0),
   }));
 
+  const countries = (countriesResponse.rows || []).map((row) => ({
+    country: row.dimensionValues[0].value,
+    sessions: Number(row.metricValues[0].value || 0),
+    users: Number(row.metricValues[1].value || 0),
+  }));
+
+  const trafficSources = (trafficSourcesResponse.rows || []).map((row) => ({
+    source: row.dimensionValues[0].value,
+    sessions: Number(row.metricValues[0].value || 0),
+    users: Number(row.metricValues[1].value || 0),
+  }));
+
   const realtimeUsers = (realtimeResponse.rows || []).reduce(
     (total, row) => total + Number(row.metricValues?.[0]?.value || 0),
     0,
@@ -115,6 +143,8 @@ async function getDashboardData() {
     summary: { ...summary, realtimeUsers },
     daily,
     topPages,
+    countries,
+    trafficSources,
   };
 }
 

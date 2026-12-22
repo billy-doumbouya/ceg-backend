@@ -18,6 +18,7 @@ const statisticsCtrl = require("../controllers/statistics.controller");
 const domainsCtrl = require("../controllers/domains.controller");
 const timelineCtrl = require("../controllers/timeline.controller");
 const contactCtrl = require("../controllers/contact.controller");
+const newsletterCtrl = require("../controllers/newsletter.controller");
 const donationsCtrl = require("../controllers/donations.controller"); // ← nouveau
 const geniusPayWebhookCtrl = require("../controllers/geniuspayWebhook.controller");
 const backgroundsCtrl = require("../controllers/backgrounds.controller"); // ← nouveau
@@ -184,6 +185,41 @@ router.post(
 router.get("/contact/admin", requireAuth, contactCtrl.getAllAdmin);
 router.patch("/contact/:id/read", requireAuth, contactCtrl.markAsRead);
 router.delete("/contact/:id", requireAuth, contactCtrl.remove);
+
+// ─── NEWSLETTER ──────────────────────────────────────────────────────────────
+router.post(
+  "/newsletter",
+  [
+    body("email")
+      .trim()
+      .normalizeEmail()
+      .isEmail()
+      .withMessage("Adresse email invalide")
+      .isLength({ max: 254 })
+      .withMessage("Adresse email trop longue"),
+    body("consent")
+      .custom((value) => value === true)
+      .withMessage("Votre accord est requis pour vous inscrire"),
+  ],
+  validate,
+  newsletterCtrl.subscribe,
+);
+router.get("/newsletter/admin", requireAuth, newsletterCtrl.getAllAdmin);
+router.post(
+  "/newsletter/send",
+  [
+    body("subject").trim().notEmpty().withMessage("Le sujet est requis"),
+    body("message").trim().notEmpty().withMessage("Le message est requis"),
+    body("recipientIds")
+      .optional({ checkFalsy: true })
+      .isArray()
+      .withMessage("La sélection de destinataires est invalide"),
+  ],
+  validate,
+  requireAuth,
+  newsletterCtrl.sendCampaign,
+);
+router.delete("/newsletter/:id", requireAuth, newsletterCtrl.remove);
 
 // ─── DONATIONS ───────────────────────────────────────────────────────────────
 router.post(
