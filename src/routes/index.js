@@ -200,6 +200,11 @@ router.post(
     body("consent")
       .custom((value) => value === true)
       .withMessage("Votre accord est requis pour vous inscrire"),
+    body("timezone")
+      .optional({ checkFalsy: true })
+      .isString()
+      .isLength({ max: 64 })
+      .withMessage("Le fuseau horaire est invalide"),
   ],
   validate,
   newsletterCtrl.subscribe,

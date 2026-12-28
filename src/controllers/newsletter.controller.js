@@ -4,6 +4,11 @@ const mongoose = require("mongoose");
 const crypto = require("crypto");
 const logger = require("../utils/logger");
 const { sendNewsletterEmail } = require("../services/newsletterMailer");
+const {
+  DEFAULT_TIME_ZONE,
+  getSalutation,
+  normalizeTimeZone,
+} = require("../services/newsletterPersonalization");
 
 const escapeHtml = (value) =>
   String(value)
@@ -51,11 +56,16 @@ const chunk = (items, size) => {
 
 const subscribe = asyncHandler(async (req, res) => {
   const email = req.body.email.trim().toLowerCase();
+  const timezone = normalizeTimeZone(req.body.timezone);
   const existing = await NewsletterSubscriber.findOne({ email }).select(
     "+unsubscribeTokenHash +unsubscribeTokenVersion",
   );
 
   if (existing && !existing.unsubscribedAt) {
+    if (req.body.timezone && existing.timezone !== timezone) {
+      existing.timezone = timezone;
+      await existing.save();
+    }
     return res.json({
       success: true,
       message: "Cette adresse est déjà inscrite à la newsletter.",
@@ -69,6 +79,7 @@ const subscribe = asyncHandler(async (req, res) => {
         unsubscribeTokenVersion: existing.unsubscribeTokenVersion,
         unsubscribedAt: existing.unsubscribedAt,
         consentAt: existing.consentAt,
+        timezone: existing.timezone,
       }
     : null;
 
@@ -78,11 +89,13 @@ const subscribe = asyncHandler(async (req, res) => {
       existing.unsubscribeTokenHash = hashToken(deriveUnsubscribeToken(existing));
       existing.unsubscribedAt = null;
       existing.consentAt = new Date();
+      existing.timezone = timezone;
       subscriber = await existing.save();
     } else {
       subscriber = new NewsletterSubscriber({
         email,
         consentAt: new Date(),
+        timezone,
         unsubscribeTokenVersion: generateUnsubscribeToken(),
       });
       subscriber.unsubscribeTokenHash = hashToken(
@@ -91,12 +104,13 @@ const subscribe = asyncHandler(async (req, res) => {
       await subscriber.save();
     }
 
+    const salutation = getSalutation(email, timezone);
     const delivery = await sendNewsletterEmail({
       to: email,
       subject: "Votre inscription à la newsletter ONG C.E.G",
-      text: "Bonjour,\n\nVotre inscription à la newsletter de l'ONG C.E.G est confirmée. Merci de votre intérêt pour nos actions.",
+      text: `${salutation}\n\nVotre inscription à la newsletter de l'ONG C.E.G est confirmée. Merci de votre intérêt pour nos actions.`,
       contentHtml: `
-        <p style="margin:0 0 16px;">Bonjour,</p>
+        <p style="margin:0 0 16px;">${escapeHtml(salutation)}</p>
         <p style="margin:0 0 16px;">Votre inscription à la newsletter de l'ONG C.E.G est confirmée.</p>
         <p style="margin:0;">Merci de votre intérêt pour nos actions de protection de l'environnement et de développement durable en Guinée.</p>
       `,
@@ -122,6 +136,7 @@ const subscribe = asyncHandler(async (req, res) => {
         existing.unsubscribeTokenVersion = previousState.unsubscribeTokenVersion;
         existing.unsubscribedAt = previousState.unsubscribedAt;
         existing.consentAt = previousState.consentAt;
+        existing.timezone = previousState.timezone || DEFAULT_TIME_ZONE;
         await existing.save();
       } else {
         await NewsletterSubscriber.findByIdAndDelete(subscriber._id);
@@ -236,11 +251,15 @@ const sendCampaign = asyncHandler(async (req, res) => {
           await subscriber.save();
         }
 
-        await sendNewsletterEmail({
+        const salutation = getSalutation(
+          subscriber.email,
+          subscriber.timezone || DEFAULT_TIME_ZONE,
+        );
+        return sendNewsletterEmail({
           to: subscriber.email,
           subject,
-          text: message,
-          contentHtml,
+          text: `${salutation}\n\n${message}`,
+          contentHtml: `<p style="margin:0 0 16px;">${escapeHtml(salutation)}</p><p style="margin:0;">${contentHtml}</p>`,
           unsubscribeToken: deriveUnsubscribeToken(subscriber),
         });
       }),
