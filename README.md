@@ -8,15 +8,18 @@ la clé API dans le frontend ou dans un fichier versionné) :
 
 ```text
 BREVO_API_KEY=<clé API Brevo v3>
-MAIL_FROM=ONG C.E.G <contact@clubenvironnementaldeguinee.org>
+BREVO_SENDER_EMAIL=contact@clubenvironnementaldeguinee.org
+BREVO_SENDER_NAME=ONG C.E.G
 MAIL_TO=clubenvironnementaldeguinee@gmail.com
 NEWSLETTER_PUBLIC_SITE_URL=https://www.clubenvironnementaldeguinee.org
 ```
 
-L'adresse `MAIL_FROM` doit être ajoutée et vérifiée comme expéditeur dans
-Brevo. `NEWSLETTER_PUBLIC_SITE_URL` sert à construire les liens de
-désabonnement et l'URL du logo public. La clé SMTP Brevo (`xsmtpsib-...`) ne
-convient pas à cet envoi par API : utilisez la clé API v3 (`xkeysib-...`).
+L'adresse `BREVO_SENDER_EMAIL` doit utiliser le domaine authentifié et être
+ajoutée/vérifiée comme expéditeur dans Brevo. Ces variables dédiées évitent
+d'utiliser par erreur l'adresse `MAIL_FROM` du formulaire de contact.
+`NEWSLETTER_PUBLIC_SITE_URL` sert à construire les liens de désabonnement et
+l'URL du logo public. La clé SMTP Brevo (`xsmtpsib-...`) ne convient pas à cet
+envoi par API : utilisez la clé API v3 (`xkeysib-...`).
 
 Module autonome, pensé pour se greffer sur ton backend Node/Express + MongoDB existant.
 Aucune dépendance à tes modèles actuels — tu branches juste les routes et l'auth.

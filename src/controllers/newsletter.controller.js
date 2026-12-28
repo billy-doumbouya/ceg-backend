@@ -91,7 +91,7 @@ const subscribe = asyncHandler(async (req, res) => {
       await subscriber.save();
     }
 
-    await sendNewsletterEmail({
+    const delivery = await sendNewsletterEmail({
       to: email,
       subject: "Votre inscription à la newsletter ONG C.E.G",
       text: "Bonjour,\n\nVotre inscription à la newsletter de l'ONG C.E.G est confirmée. Merci de votre intérêt pour nos actions.",
@@ -102,10 +102,13 @@ const subscribe = asyncHandler(async (req, res) => {
       `,
       unsubscribeToken: deriveUnsubscribeToken(subscriber),
     });
+    logger.info(
+      `[Newsletter] Confirmation acceptée par Brevo (messageId=${delivery.messageId || "non fourni"}).`,
+    );
 
     return res.status(existing ? 200 : 201).json({
       success: true,
-      message: "Inscription confirmée. Un email de confirmation vient de vous être envoyé.",
+      message: "Inscription confirmée. Brevo a accepté l'email de confirmation; vérifiez aussi vos courriers indésirables.",
     });
   } catch (error) {
     logger.error(
@@ -213,6 +216,7 @@ const sendCampaign = asyncHandler(async (req, res) => {
   }
 
   let sent = 0;
+  const messageIds = [];
   const failedEmails = [];
   const contentHtml = escapeHtml(message).replace(/\r?\n/g, "<br>");
 
@@ -243,6 +247,11 @@ const sendCampaign = asyncHandler(async (req, res) => {
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
         sent += 1;
+        const messageId = result.value?.messageId;
+        if (messageId) messageIds.push(messageId);
+        logger.info(
+          `[Newsletter] Email campagne accepté par Brevo (messageId=${messageId || "non fourni"}).`,
+        );
       } else {
         const subscriber = batch[index];
         failedEmails.push(subscriber.email);
@@ -255,8 +264,8 @@ const sendCampaign = asyncHandler(async (req, res) => {
 
   const failed = failedEmails.length;
   const messageText = failed
-    ? `${sent} email(s) envoyé(s), ${failed} échec(s). Consultez les logs Render pour le diagnostic Brevo.`
-    : `Message envoyé à ${sent} inscrit(s).`;
+    ? `Brevo a accepté ${sent} email(s), ${failed} échec(s). Consultez les logs Render et le journal transactionnel Brevo.`
+    : `Brevo a accepté l'envoi à ${sent} inscrit(s). Consultez le journal transactionnel Brevo pour confirmer la livraison.`;
 
   res.status(sent === 0 ? 502 : failed > 0 ? 207 : 200).json({
     success: failed === 0,
@@ -264,6 +273,7 @@ const sendCampaign = asyncHandler(async (req, res) => {
     sent,
     failed,
     failedEmails,
+    messageIds,
   });
 });
 

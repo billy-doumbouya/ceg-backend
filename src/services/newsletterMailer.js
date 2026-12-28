@@ -9,22 +9,31 @@ const escapeHtml = (value) =>
     .replace(/'/g, "&#039;");
 
 const getSender = () => {
-  const configuredSender =
-    process.env.MAIL_FROM || process.env.BREVO_SENDER_EMAIL || "";
+  const dedicatedSenderEmail = process.env.BREVO_SENDER_EMAIL?.trim();
+  const configuredSender = process.env.MAIL_FROM || "";
   const senderMatch = configuredSender.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
-  const sender = senderMatch
+  const sender = dedicatedSenderEmail
     ? {
-        name: senderMatch[1].replace(/^["']|["']$/g, "").trim(),
-        email: senderMatch[2].trim(),
-      }
-    : {
         name: process.env.BREVO_SENDER_NAME || "ONG C.E.G",
-        email: configuredSender.trim(),
-      };
+        email: dedicatedSenderEmail,
+      }
+    : senderMatch
+      ? {
+          name: senderMatch[1].replace(/^["']|["']$/g, "").trim(),
+          email: senderMatch[2].trim(),
+        }
+      : {
+          name: process.env.BREVO_SENDER_NAME || "ONG C.E.G",
+          email: configuredSender.trim(),
+        };
 
-  if (!process.env.BREVO_API_KEY || !sender.email) {
+  if (
+    !process.env.BREVO_API_KEY ||
+    !sender.email ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender.email)
+  ) {
     const error = new Error(
-      "Configuration Brevo incomplète : définissez BREVO_API_KEY et MAIL_FROM (ou BREVO_SENDER_EMAIL).",
+      "Configuration Brevo incomplète : définissez BREVO_API_KEY et BREVO_SENDER_EMAIL (ou MAIL_FROM avec un expéditeur valide).",
     );
     error.statusCode = 500;
     error.code = "BREVO_CONFIG_MISSING";
