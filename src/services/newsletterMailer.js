@@ -44,14 +44,33 @@ const getSender = () => {
 };
 
 const getPublicSiteUrl = () => {
-  const publicSiteUrl = process.env.NEWSLETTER_PUBLIC_SITE_URL?.trim();
-  if (publicSiteUrl) return publicSiteUrl.replace(/\/+$/, "");
+  const configuredUrls = [
+    process.env.NEWSLETTER_PUBLIC_SITE_URL,
+    ...(process.env.CLIENT_URL || "").split(","),
+  ];
 
-  const configuredOrigin = process.env.CLIENT_URL?.split(",")[0]?.trim();
-  return (configuredOrigin || "https://clubenvironnementaldeguinee.org").replace(
-    /\/+$/,
-    "",
-  );
+  for (const configuredUrl of configuredUrls) {
+    if (!configuredUrl?.trim()) continue;
+
+    try {
+      const url = new URL(configuredUrl.trim());
+      const isLocalhost =
+        url.hostname === "localhost" ||
+        url.hostname === "127.0.0.1" ||
+        url.hostname === "::1" ||
+        url.hostname.endsWith(".localhost");
+      if (
+        (url.protocol === "https:" || url.protocol === "http:") &&
+        !isLocalhost
+      ) {
+        return url.origin;
+      }
+    } catch {
+      // Ignore malformed origins and try the next configured URL.
+    }
+  }
+
+  return "https://www.clubenvironnementaldeguinee.org";
 };
 
 const getUnsubscribePageUrl = (token) =>

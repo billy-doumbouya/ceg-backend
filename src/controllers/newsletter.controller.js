@@ -108,7 +108,8 @@ const subscribe = asyncHandler(async (req, res) => {
 
     return res.status(existing ? 200 : 201).json({
       success: true,
-      message: "Inscription confirmée. Brevo a accepté l'email de confirmation; vérifiez aussi vos courriers indésirables.",
+      message:
+        "Votre inscription est confirmée. Un courriel de confirmation vient de vous être envoyé; pensez à vérifier vos courriers indésirables.",
     });
   } catch (error) {
     logger.error(
@@ -136,7 +137,8 @@ const subscribe = asyncHandler(async (req, res) => {
 
     return res.status(502).json({
       success: false,
-      message: `L'email de confirmation n'a pas pu être envoyé (${formatMailErrorCode(error)}). Vérifiez la configuration Brevo et l'expéditeur autorisé.`,
+      message:
+        "Nous n'avons pas pu finaliser votre inscription pour le moment. Veuillez réessayer ultérieurement.",
     });
   }
 });
@@ -264,8 +266,10 @@ const sendCampaign = asyncHandler(async (req, res) => {
 
   const failed = failedEmails.length;
   const messageText = failed
-    ? `Brevo a accepté ${sent} email(s), ${failed} échec(s). Consultez les logs Render et le journal transactionnel Brevo.`
-    : `Brevo a accepté l'envoi à ${sent} inscrit(s). Consultez le journal transactionnel Brevo pour confirmer la livraison.`;
+    ? sent > 0
+      ? `Votre message a été transmis à ${sent} abonné(s). L'envoi a échoué pour ${failed} destinataire(s); vous pouvez réessayer.`
+      : "Votre message n'a pas pu être transmis. Veuillez vérifier la configuration de la newsletter ou réessayer ultérieurement."
+    : `Votre message a été transmis à ${sent} abonné(s).`;
 
   res.status(sent === 0 ? 502 : failed > 0 ? 207 : 200).json({
     success: failed === 0,
