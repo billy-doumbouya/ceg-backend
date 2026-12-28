@@ -1,8 +1,12 @@
 const NewsletterSubscriber = require("../models/NewsletterSubscriber");
 const asyncHandler = require("../middleware/asyncHandler");
-const nodemailer = require("nodemailer");
 const mongoose = require("mongoose");
-const path = require("path");
+const crypto = require("crypto");
+const logger = require("../utils/logger");
+const {
+  createTransporter,
+  sendNewsletterEmail,
+} = require("../services/newsletterMailer");
 
 const escapeHtml = (value) =>
   String(value)
@@ -12,16 +16,27 @@ const escapeHtml = (value) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 
-const createTransporter = () =>
-  nodemailer.createTransport({
-    host: process.env.MAIL_HOST,
-    port: Number(process.env.MAIL_PORT),
-    secure: Number(process.env.MAIL_PORT) === 465,
-    auth: {
-      user: process.env.MAIL_USER,
-      pass: process.env.MAIL_PASS,
-    },
-  });
+const generateUnsubscribeToken = () => crypto.randomBytes(32).toString("hex");
+const hashToken = (token) =>
+  crypto.createHash("sha256").update(token).digest("hex");
+const deriveUnsubscribeToken = (subscriber) => {
+  const secret =
+    process.env.NEWSLETTER_UNSUBSCRIBE_SECRET || process.env.SESSION_SECRET;
+  if (!secret) {
+    const error = new Error(
+      "SESSION_SECRET ou NEWSLETTER_UNSUBSCRIBE_SECRET doit être configuré pour sécuriser les liens de désabonnement.",
+    );
+    error.statusCode = 500;
+    throw error;
+  }
+
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${subscriber._id}:${subscriber.unsubscribeTokenVersion}`)
+    .digest("hex");
+};
+const formatMailErrorCode = (error) =>
+  [error.code, error.responseCode].filter(Boolean).join("/") || "SMTP_ERROR";
 
 const chunk = (items, size) => {
   const batches = [];
@@ -33,37 +48,115 @@ const chunk = (items, size) => {
 
 const subscribe = asyncHandler(async (req, res) => {
   const email = req.body.email.trim().toLowerCase();
-  const existing = await NewsletterSubscriber.findOne({ email });
+  const existing = await NewsletterSubscriber.findOne({ email }).select(
+    "+unsubscribeTokenHash +unsubscribeTokenVersion",
+  );
 
-  if (existing) {
+  if (existing && !existing.unsubscribedAt) {
     return res.json({
       success: true,
       message: "Cette adresse est déjà inscrite à la newsletter.",
     });
   }
 
+  let transporter;
   try {
-    const subscriber = await NewsletterSubscriber.create({
-      email,
-      consentAt: new Date(),
+    transporter = createTransporter();
+    await transporter.verify();
+  } catch (error) {
+    logger.error(
+      `[Newsletter] Vérification SMTP échouée (${formatMailErrorCode(error)}): ${error.message}`,
+    );
+    transporter?.close();
+    return res.status(error.statusCode || 502).json({
+      success: false,
+      message: `Le service email n'est pas disponible (${formatMailErrorCode(error)}). Vérifiez la configuration SMTP et consultez les logs Render.`,
     });
-    return res.status(201).json({
+  }
+
+  let subscriber;
+  const previousState = existing
+    ? {
+        unsubscribeTokenHash: existing.unsubscribeTokenHash,
+        unsubscribeTokenVersion: existing.unsubscribeTokenVersion,
+        unsubscribedAt: existing.unsubscribedAt,
+        consentAt: existing.consentAt,
+      }
+    : null;
+
+  try {
+    if (existing) {
+      existing.unsubscribeTokenVersion = generateUnsubscribeToken();
+      existing.unsubscribeTokenHash = hashToken(deriveUnsubscribeToken(existing));
+      existing.unsubscribedAt = null;
+      existing.consentAt = new Date();
+      subscriber = await existing.save();
+    } else {
+      subscriber = new NewsletterSubscriber({
+        email,
+        consentAt: new Date(),
+        unsubscribeTokenVersion: generateUnsubscribeToken(),
+      });
+      subscriber.unsubscribeTokenHash = hashToken(
+        deriveUnsubscribeToken(subscriber),
+      );
+      await subscriber.save();
+    }
+
+    await sendNewsletterEmail({
+      transporter,
+      to: email,
+      subject: "Votre inscription à la newsletter ONG C.E.G",
+      text: "Bonjour,\n\nVotre inscription à la newsletter de l'ONG C.E.G est confirmée. Merci de votre intérêt pour nos actions.",
+      contentHtml: `
+        <p style="margin:0 0 16px;">Bonjour,</p>
+        <p style="margin:0 0 16px;">Votre inscription à la newsletter de l'ONG C.E.G est confirmée.</p>
+        <p style="margin:0;">Merci de votre intérêt pour nos actions de protection de l'environnement et de développement durable en Guinée.</p>
+      `,
+      unsubscribeToken: deriveUnsubscribeToken(subscriber),
+    });
+
+    return res.status(existing ? 200 : 201).json({
       success: true,
-      message: "Votre inscription à la newsletter est confirmée.",
-      data: subscriber,
+      message: "Inscription confirmée. Un email de confirmation vient de vous être envoyé.",
     });
   } catch (error) {
-    if (error.code !== 11000) throw error;
+    logger.error(
+      `[Newsletter] Email de confirmation échoué pour l'abonné (${formatMailErrorCode(error)}): ${error.message}`,
+    );
 
-    return res.json({
-      success: true,
-      message: "Cette adresse est déjà inscrite à la newsletter.",
+    if (subscriber) {
+      if (previousState) {
+        existing.unsubscribeTokenHash = previousState.unsubscribeTokenHash;
+        existing.unsubscribeTokenVersion = previousState.unsubscribeTokenVersion;
+        existing.unsubscribedAt = previousState.unsubscribedAt;
+        existing.consentAt = previousState.consentAt;
+        await existing.save();
+      } else {
+        await NewsletterSubscriber.findByIdAndDelete(subscriber._id);
+      }
+    }
+
+    if (error.code === 11000) {
+      return res.json({
+        success: true,
+        message: "Cette adresse est déjà inscrite à la newsletter.",
+      });
+    }
+
+    return res.status(502).json({
+      success: false,
+      message: `L'inscription n'a pas pu être confirmée par email (${formatMailErrorCode(error)}). Veuillez réessayer.`,
     });
+  } finally {
+    transporter.close();
   }
 });
 
 const getAllAdmin = asyncHandler(async (_req, res) => {
-  const data = await NewsletterSubscriber.find().sort({ createdAt: -1 });
+  const data = await NewsletterSubscriber.find()
+    .select("-unsubscribeTokenHash")
+    .sort({ createdAt: -1 });
   res.json({ success: true, data });
 });
 
@@ -76,6 +169,36 @@ const remove = asyncHandler(async (req, res) => {
   }
 
   res.json({ success: true, message: "Inscription supprimée." });
+});
+
+const unsubscribe = asyncHandler(async (req, res) => {
+  const token = req.params.token;
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Lien de désabonnement invalide." });
+  }
+
+  const subscriber = await NewsletterSubscriber.findOne({
+    unsubscribeTokenHash: hashToken(token),
+  }).select("+unsubscribeTokenHash +unsubscribeTokenVersion");
+
+  if (!subscriber) {
+    return res.status(404).json({
+      success: false,
+      message: "Ce lien de désabonnement est invalide ou a expiré.",
+    });
+  }
+
+  if (!subscriber.unsubscribedAt) {
+    subscriber.unsubscribedAt = new Date();
+    await subscriber.save();
+  }
+
+  res.json({
+    success: true,
+    message: "Votre adresse a été retirée de la newsletter.",
+  });
 });
 
 const sendCampaign = asyncHandler(async (req, res) => {
@@ -92,9 +215,10 @@ const sendCampaign = asyncHandler(async (req, res) => {
     });
   }
 
-  const subscribers = isBroadcast
-    ? await NewsletterSubscriber.find({})
-    : await NewsletterSubscriber.find({ _id: { $in: validRecipientIds } });
+  const subscribers = await NewsletterSubscriber.find({
+    unsubscribedAt: null,
+    ...(isBroadcast ? {} : { _id: { $in: validRecipientIds } }),
+  }).select("+unsubscribeTokenHash +unsubscribeTokenVersion");
 
   if (subscribers.length === 0) {
     return res.status(400).json({
@@ -103,120 +227,85 @@ const sendCampaign = asyncHandler(async (req, res) => {
     });
   }
 
-  if (!process.env.MAIL_HOST || !process.env.MAIL_USER || !process.env.MAIL_PASS) {
-    return res.status(500).json({
+  let transporter;
+  try {
+    transporter = createTransporter();
+    await transporter.verify();
+  } catch (error) {
+    logger.error(
+      `[Newsletter] Vérification SMTP campagne échouée (${formatMailErrorCode(error)}): ${error.message}`,
+    );
+    transporter?.close();
+    return res.status(error.statusCode || 502).json({
       success: false,
-      message: "La configuration SMTP Nodemailer est incomplète.",
+      message: `Connexion SMTP impossible (${formatMailErrorCode(error)}). Vérifiez MAIL_USER, le mot de passe d'application Gmail et MAIL_FROM; consultez les logs Render.`,
     });
   }
 
-  const transporter = createTransporter();
-  const emails = subscribers.map((subscriber) => subscriber.email);
-  const escapedMessage = escapeHtml(message).replace(/\r?\n/g, "<br>");
-  const logoPath = path.join(
-    __dirname,
-    "../assets/newsletter/ceg-logo.png",
-  );
-  const attachments = [
-    {
-      filename: "ceg-logo.png",
-      path: logoPath,
-      cid: "ceg-logo",
-    },
-  ];
-  const html = `
-    <!doctype html>
-    <html lang="fr">
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>${escapeHtml(subject)}</title>
-        <style>
-          @media only screen and (max-width: 620px) {
-            .email-shell { width: 100% !important; }
-            .email-padding { padding: 24px 20px !important; }
-            .email-header { padding: 20px 16px !important; }
-            .email-logo { width: 88px !important; height: auto !important; }
-          }
-        </style>
-      </head>
-      <body style="margin:0;padding:0;background:#edf5f0;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#edf5f0;width:100%;">
-          <tr>
-            <td align="center" style="padding:24px 12px;">
-              <table role="presentation" class="email-shell" width="600" cellspacing="0" cellpadding="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dbe7df;">
-                <tr>
-                  <td class="email-header" align="center" style="background:#064e3b;padding:28px 24px;text-align:center;">
-                    <img class="email-logo" src="cid:ceg-logo" width="96" alt="ONG C.E.G" style="display:block;width:96px;height:auto;margin:0 auto 14px auto;">
-                    <div style="color:#ffffff;font-size:20px;font-weight:700;line-height:1.25;">ONG C.E.G</div>
-                    <div style="color:#a7f3d0;font-size:13px;line-height:1.4;margin-top:5px;">Club Environnemental de Guinée</div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="height:5px;background:#16a34a;font-size:0;line-height:0;">&nbsp;</td>
-                </tr>
-                <tr>
-                  <td class="email-padding" style="padding:36px 42px 38px;">
-                    <h1 style="margin:0 0 22px 0;color:#064e3b;font-size:24px;line-height:1.25;">${escapeHtml(subject)}</h1>
-                    <div style="font-size:15px;line-height:1.75;color:#374151;">${escapedMessage}</div>
-                  </td>
-                </tr>
-                <tr>
-                  <td style="padding:20px 42px;background:#f8fafc;border-top:1px solid #e5e7eb;">
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                      <tr>
-                        <td align="center" style="font-size:12px;line-height:1.6;color:#64748b;text-align:center;">
-                          ONG C.E.G — Club Environnemental de Guinée<br>
-                          Vous recevez ce message car vous êtes inscrit(e) à notre newsletter.<br>
-                          <a href="mailto:${process.env.MAIL_TO || process.env.MAIL_USER}?subject=Désinscription%20newsletter" style="color:#15803d;text-decoration:underline;">Se désinscrire</a>
-                        </td>
-                      </tr>
-                    </table>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-        </table>
-      </body>
-    </html>
-  `;
-
   let sent = 0;
-  if (isBroadcast) {
-    for (const batch of chunk(emails, 40)) {
-      await transporter.sendMail({
-        from: process.env.MAIL_FROM || process.env.MAIL_USER,
-        to: process.env.MAIL_USER,
-        bcc: batch,
-        replyTo: process.env.MAIL_TO || process.env.MAIL_USER,
-        subject,
-        text: message,
-        html,
-        attachments,
+  const failedEmails = [];
+  const contentHtml = escapeHtml(message).replace(/\r?\n/g, "<br>");
+
+  try {
+    for (const batch of chunk(subscribers, 3)) {
+      const results = await Promise.allSettled(
+        batch.map(async (subscriber) => {
+          if (
+            !subscriber.unsubscribeTokenHash ||
+            !subscriber.unsubscribeTokenVersion
+          ) {
+            subscriber.unsubscribeTokenVersion = generateUnsubscribeToken();
+            subscriber.unsubscribeTokenHash = hashToken(
+              deriveUnsubscribeToken(subscriber),
+            );
+            await subscriber.save();
+          }
+
+          await sendNewsletterEmail({
+            transporter,
+            to: subscriber.email,
+            subject,
+            text: message,
+            contentHtml,
+            unsubscribeToken: deriveUnsubscribeToken(subscriber),
+          });
+        }),
+      );
+
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          sent += 1;
+        } else {
+          const subscriber = batch[index];
+          failedEmails.push(subscriber.email);
+          logger.error(
+            `[Newsletter] Échec envoi campagne (${formatMailErrorCode(result.reason)}) pour un destinataire: ${result.reason.message}`,
+          );
+        }
       });
-      sent += batch.length;
     }
-  } else {
-    for (const email of emails) {
-      await transporter.sendMail({
-        from: process.env.MAIL_FROM || process.env.MAIL_USER,
-        to: email,
-        replyTo: process.env.MAIL_TO || process.env.MAIL_USER,
-        subject,
-        text: message,
-        html,
-        attachments,
-      });
-      sent += 1;
-    }
+  } finally {
+    transporter.close();
   }
 
-  res.json({
-    success: true,
-    message: `Message envoyé à ${sent} inscrit(s).`,
+  const failed = failedEmails.length;
+  const messageText = failed
+    ? `${sent} email(s) envoyé(s), ${failed} échec(s). Consultez les logs Render pour le diagnostic SMTP.`
+    : `Message envoyé à ${sent} inscrit(s).`;
+
+  res.status(sent === 0 ? 502 : failed > 0 ? 207 : 200).json({
+    success: failed === 0,
+    message: messageText,
     sent,
+    failed,
+    failedEmails,
   });
 });
 
-module.exports = { subscribe, getAllAdmin, remove, sendCampaign };
+module.exports = {
+  subscribe,
+  getAllAdmin,
+  remove,
+  unsubscribe,
+  sendCampaign,
+};

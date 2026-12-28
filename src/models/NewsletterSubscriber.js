@@ -11,6 +11,9 @@ const newsletterSubscriberSchema = new mongoose.Schema(
       maxlength: 254,
     },
     consentAt: { type: Date, required: true },
+    unsubscribeTokenHash: { type: String, select: false, index: true },
+    unsubscribeTokenVersion: { type: String, select: false },
+    unsubscribedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

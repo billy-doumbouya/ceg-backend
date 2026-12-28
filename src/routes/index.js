@@ -205,6 +205,7 @@ router.post(
   newsletterCtrl.subscribe,
 );
 router.get("/newsletter/admin", requireAuth, newsletterCtrl.getAllAdmin);
+router.post("/newsletter/unsubscribe/:token", newsletterCtrl.unsubscribe);
 router.post(
   "/newsletter/send",
   [
