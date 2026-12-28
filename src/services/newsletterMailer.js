@@ -1,8 +1,5 @@
-const nodemailer = require("nodemailer");
-const fs = require("fs");
-const path = require("path");
+const axios = require("axios");
 
-const LOGO_PATH = path.join(__dirname, "../assets/newsletter/ceg-logo.png");
 const escapeHtml = (value) =>
   String(value)
     .replace(/&/g, "&amp;")
@@ -11,36 +8,36 @@ const escapeHtml = (value) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 
-const createTransporter = () => {
-  const { MAIL_HOST, MAIL_PORT, MAIL_USER, MAIL_PASS } = process.env;
-  const port = Number(MAIL_PORT);
+const getSender = () => {
+  const configuredSender =
+    process.env.MAIL_FROM || process.env.BREVO_SENDER_EMAIL || "";
+  const senderMatch = configuredSender.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+  const sender = senderMatch
+    ? {
+        name: senderMatch[1].replace(/^["']|["']$/g, "").trim(),
+        email: senderMatch[2].trim(),
+      }
+    : {
+        name: process.env.BREVO_SENDER_NAME || "ONG C.E.G",
+        email: configuredSender.trim(),
+      };
 
-  if (!MAIL_HOST || !port || !MAIL_USER || !MAIL_PASS) {
+  if (!process.env.BREVO_API_KEY || !sender.email) {
     const error = new Error(
-      "Configuration SMTP incomplète : vérifiez MAIL_HOST, MAIL_PORT, MAIL_USER et MAIL_PASS.",
+      "Configuration Brevo incomplète : définissez BREVO_API_KEY et MAIL_FROM (ou BREVO_SENDER_EMAIL).",
     );
     error.statusCode = 500;
+    error.code = "BREVO_CONFIG_MISSING";
     throw error;
   }
 
-  if (!fs.existsSync(LOGO_PATH)) {
-    const error = new Error("Logo newsletter introuvable sur le serveur.");
-    error.statusCode = 500;
-    throw error;
-  }
-
-  return nodemailer.createTransport({
-    host: MAIL_HOST,
-    port,
-    secure: port === 465,
-    auth: { user: MAIL_USER, pass: MAIL_PASS },
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-    socketTimeout: 30000,
-  });
+  return sender;
 };
 
 const getPublicSiteUrl = () => {
+  const publicSiteUrl = process.env.NEWSLETTER_PUBLIC_SITE_URL?.trim();
+  if (publicSiteUrl) return publicSiteUrl.replace(/\/+$/, "");
+
   const configuredOrigin = process.env.CLIENT_URL?.split(",")[0]?.trim();
   return (configuredOrigin || "https://clubenvironnementaldeguinee.org").replace(
     /\/+$/,
@@ -50,13 +47,6 @@ const getPublicSiteUrl = () => {
 
 const getUnsubscribePageUrl = (token) =>
   `${getPublicSiteUrl()}/newsletter/unsubscribe/${encodeURIComponent(token)}`;
-
-const getUnsubscribeApiUrl = (token) => {
-  const apiUrl =
-    process.env.API_PUBLIC_URL ||
-    "https://api.clubenvironnementaldeguinee.org";
-  return `${apiUrl.replace(/\/+$/, "")}/api/newsletter/unsubscribe/${encodeURIComponent(token)}`;
-};
 
 const buildHtml = ({ subject, content, unsubscribeUrl }) => `
   <!doctype html>
@@ -78,7 +68,7 @@ const buildHtml = ({ subject, content, unsubscribeUrl }) => `
         <tr><td align="center" style="padding:24px 12px;">
           <table role="presentation" class="email-shell" width="600" cellspacing="0" cellpadding="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dbe7df;">
             <tr><td class="email-header" align="center" style="background:#064e3b;padding:28px 24px;text-align:center;">
-              <img src="cid:ceg-logo" width="96" alt="ONG C.E.G" style="display:block;width:96px;height:auto;margin:0 auto 14px;">
+              <img src="${escapeHtml(`${getPublicSiteUrl()}/logo.png`)}" width="96" alt="ONG C.E.G" style="display:block;width:96px;height:auto;margin:0 auto 14px;">
               <div style="color:#ffffff;font-size:20px;font-weight:700;">ONG C.E.G</div>
               <div style="color:#a7f3d0;font-size:13px;margin-top:5px;">Club Environnemental de Guinée</div>
             </td></tr>
@@ -100,37 +90,57 @@ const buildHtml = ({ subject, content, unsubscribeUrl }) => `
 `;
 
 const sendNewsletterEmail = async ({
-  transporter,
   to,
   subject,
   text,
   contentHtml,
   unsubscribeToken,
 }) => {
-  const unsubscribeApiUrl = getUnsubscribeApiUrl(unsubscribeToken);
-  return transporter.sendMail({
-    from: process.env.MAIL_FROM || process.env.MAIL_USER,
-    to,
-    replyTo: process.env.MAIL_TO || process.env.MAIL_USER,
+  const sender = getSender();
+  const payload = {
+    sender,
+    to: [{ email: to }],
     subject,
-    text: `${text}\n\nSe désabonner : ${getUnsubscribePageUrl(unsubscribeToken)}`,
-    html: buildHtml({
+    textContent: `${text}\n\nSe désabonner : ${getUnsubscribePageUrl(unsubscribeToken)}`,
+    htmlContent: buildHtml({
       subject,
       content: contentHtml,
       unsubscribeUrl: getUnsubscribePageUrl(unsubscribeToken),
     }),
-    headers: {
-      "List-Unsubscribe": `<${unsubscribeApiUrl}>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-    },
-    attachments: [
-      { filename: "ceg-logo.png", path: LOGO_PATH, cid: "ceg-logo" },
-    ],
-  });
+  };
+  if (process.env.MAIL_TO) {
+    payload.replyTo = { email: process.env.MAIL_TO.trim() };
+  }
+
+  try {
+    const response = await axios.post(
+      "https://api.brevo.com/v3/smtp/email",
+      payload,
+      {
+        headers: {
+          accept: "application/json",
+          "api-key": process.env.BREVO_API_KEY,
+          "content-type": "application/json",
+        },
+        timeout: 20000,
+      },
+    );
+    return response.data;
+  } catch (error) {
+    error.providerMessage =
+      typeof error.response?.data?.message === "string"
+        ? error.response.data.message
+        : error.message;
+    error.code =
+      error.response?.data?.code ||
+      (error.response?.status
+        ? `BREVO_HTTP_${error.response.status}`
+        : error.code || "BREVO_API_ERROR");
+    throw error;
+  }
 };
 
 module.exports = {
-  createTransporter,
   getUnsubscribePageUrl,
   sendNewsletterEmail,
 };

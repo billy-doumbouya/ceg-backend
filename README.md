@@ -1,5 +1,23 @@
 # Module de veille intelligente des appels à projets
 
+## Envoi de la newsletter avec Brevo
+
+L'envoi des confirmations d'inscription et des campagnes utilise l'API REST
+Brevo. Dans Render, ajoutez ces variables au service backend (ne mettez jamais
+la clé API dans le frontend ou dans un fichier versionné) :
+
+```text
+BREVO_API_KEY=<clé API Brevo v3>
+MAIL_FROM=ONG C.E.G <contact@clubenvironnementaldeguinee.org>
+MAIL_TO=clubenvironnementaldeguinee@gmail.com
+NEWSLETTER_PUBLIC_SITE_URL=https://www.clubenvironnementaldeguinee.org
+```
+
+L'adresse `MAIL_FROM` doit être ajoutée et vérifiée comme expéditeur dans
+Brevo. `NEWSLETTER_PUBLIC_SITE_URL` sert à construire les liens de
+désabonnement et l'URL du logo public. La clé SMTP Brevo (`xsmtpsib-...`) ne
+convient pas à cet envoi par API : utilisez la clé API v3 (`xkeysib-...`).
+
 Module autonome, pensé pour se greffer sur ton backend Node/Express + MongoDB existant.
 Aucune dépendance à tes modèles actuels — tu branches juste les routes et l'auth.
 

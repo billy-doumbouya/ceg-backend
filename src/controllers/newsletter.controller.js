@@ -3,10 +3,7 @@ const asyncHandler = require("../middleware/asyncHandler");
 const mongoose = require("mongoose");
 const crypto = require("crypto");
 const logger = require("../utils/logger");
-const {
-  createTransporter,
-  sendNewsletterEmail,
-} = require("../services/newsletterMailer");
+const { sendNewsletterEmail } = require("../services/newsletterMailer");
 
 const escapeHtml = (value) =>
   String(value)
@@ -36,7 +33,13 @@ const deriveUnsubscribeToken = (subscriber) => {
     .digest("hex");
 };
 const formatMailErrorCode = (error) =>
-  [error.code, error.responseCode].filter(Boolean).join("/") || "SMTP_ERROR";
+  [
+    error.response?.data?.code,
+    error.response?.status ? `HTTP_${error.response.status}` : null,
+    error.code,
+  ]
+    .filter(Boolean)
+    .join("/") || "BREVO_API_ERROR";
 
 const chunk = (items, size) => {
   const batches = [];
@@ -56,21 +59,6 @@ const subscribe = asyncHandler(async (req, res) => {
     return res.json({
       success: true,
       message: "Cette adresse est déjà inscrite à la newsletter.",
-    });
-  }
-
-  let transporter;
-  try {
-    transporter = createTransporter();
-    await transporter.verify();
-  } catch (error) {
-    logger.error(
-      `[Newsletter] Vérification SMTP échouée (${formatMailErrorCode(error)}): ${error.message}`,
-    );
-    transporter?.close();
-    return res.status(error.statusCode || 502).json({
-      success: false,
-      message: `Le service email n'est pas disponible (${formatMailErrorCode(error)}). Vérifiez la configuration SMTP et consultez les logs Render.`,
     });
   }
 
@@ -104,7 +92,6 @@ const subscribe = asyncHandler(async (req, res) => {
     }
 
     await sendNewsletterEmail({
-      transporter,
       to: email,
       subject: "Votre inscription à la newsletter ONG C.E.G",
       text: "Bonjour,\n\nVotre inscription à la newsletter de l'ONG C.E.G est confirmée. Merci de votre intérêt pour nos actions.",
@@ -122,7 +109,7 @@ const subscribe = asyncHandler(async (req, res) => {
     });
   } catch (error) {
     logger.error(
-      `[Newsletter] Email de confirmation échoué pour l'abonné (${formatMailErrorCode(error)}): ${error.message}`,
+      `[Newsletter] Échec de l'email de confirmation (${formatMailErrorCode(error)}): ${error.providerMessage || error.message}`,
     );
 
     if (subscriber) {
@@ -146,10 +133,8 @@ const subscribe = asyncHandler(async (req, res) => {
 
     return res.status(502).json({
       success: false,
-      message: `L'inscription n'a pas pu être confirmée par email (${formatMailErrorCode(error)}). Veuillez réessayer.`,
+      message: `L'email de confirmation n'a pas pu être envoyé (${formatMailErrorCode(error)}). Vérifiez la configuration Brevo et l'expéditeur autorisé.`,
     });
-  } finally {
-    transporter.close();
   }
 });
 
@@ -227,70 +212,50 @@ const sendCampaign = asyncHandler(async (req, res) => {
     });
   }
 
-  let transporter;
-  try {
-    transporter = createTransporter();
-    await transporter.verify();
-  } catch (error) {
-    logger.error(
-      `[Newsletter] Vérification SMTP campagne échouée (${formatMailErrorCode(error)}): ${error.message}`,
-    );
-    transporter?.close();
-    return res.status(error.statusCode || 502).json({
-      success: false,
-      message: `Connexion SMTP impossible (${formatMailErrorCode(error)}). Vérifiez MAIL_USER, le mot de passe d'application Gmail et MAIL_FROM; consultez les logs Render.`,
-    });
-  }
-
   let sent = 0;
   const failedEmails = [];
   const contentHtml = escapeHtml(message).replace(/\r?\n/g, "<br>");
 
-  try {
-    for (const batch of chunk(subscribers, 3)) {
-      const results = await Promise.allSettled(
-        batch.map(async (subscriber) => {
-          if (
-            !subscriber.unsubscribeTokenHash ||
-            !subscriber.unsubscribeTokenVersion
-          ) {
-            subscriber.unsubscribeTokenVersion = generateUnsubscribeToken();
-            subscriber.unsubscribeTokenHash = hashToken(
-              deriveUnsubscribeToken(subscriber),
-            );
-            await subscriber.save();
-          }
-
-          await sendNewsletterEmail({
-            transporter,
-            to: subscriber.email,
-            subject,
-            text: message,
-            contentHtml,
-            unsubscribeToken: deriveUnsubscribeToken(subscriber),
-          });
-        }),
-      );
-
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          sent += 1;
-        } else {
-          const subscriber = batch[index];
-          failedEmails.push(subscriber.email);
-          logger.error(
-            `[Newsletter] Échec envoi campagne (${formatMailErrorCode(result.reason)}) pour un destinataire: ${result.reason.message}`,
+  for (const batch of chunk(subscribers, 3)) {
+    const results = await Promise.allSettled(
+      batch.map(async (subscriber) => {
+        if (
+          !subscriber.unsubscribeTokenHash ||
+          !subscriber.unsubscribeTokenVersion
+        ) {
+          subscriber.unsubscribeTokenVersion = generateUnsubscribeToken();
+          subscriber.unsubscribeTokenHash = hashToken(
+            deriveUnsubscribeToken(subscriber),
           );
+          await subscriber.save();
         }
-      });
-    }
-  } finally {
-    transporter.close();
+
+        await sendNewsletterEmail({
+          to: subscriber.email,
+          subject,
+          text: message,
+          contentHtml,
+          unsubscribeToken: deriveUnsubscribeToken(subscriber),
+        });
+      }),
+    );
+
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        sent += 1;
+      } else {
+        const subscriber = batch[index];
+        failedEmails.push(subscriber.email);
+        logger.error(
+          `[Newsletter] Échec campagne (${formatMailErrorCode(result.reason)}): ${result.reason.providerMessage || result.reason.message}`,
+        );
+      }
+    });
   }
 
   const failed = failedEmails.length;
   const messageText = failed
-    ? `${sent} email(s) envoyé(s), ${failed} échec(s). Consultez les logs Render pour le diagnostic SMTP.`
+    ? `${sent} email(s) envoyé(s), ${failed} échec(s). Consultez les logs Render pour le diagnostic Brevo.`
     : `Message envoyé à ${sent} inscrit(s).`;
 
   res.status(sent === 0 ? 502 : failed > 0 ? 207 : 200).json({
